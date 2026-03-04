@@ -1,0 +1,139 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    /**
+     * ITZuun QPay Integration Security Rules
+     * 
+     * Core Philosophy:
+     * This ruleset implements a strict hierarchical ownership model where all project-related 
+     * data is nested under the Client who created it (/users/{clientId}/projects/...). 
+     * It ensures Authorization Independence by denormalizing key IDs (clientId, freelancerId) 
+     * onto sub-resources like Escrows and Payments.
+     * 
+     * Data Structure:
+     * - /users/{clientId}/projects/{projectId}: Root project document owned by the client.
+     * - .../escrow/{escrowId}: Financial state management, shared by client and assigned freelancer.
+     * - .../payments/{paymentId}: QPay invoice records for tracking transaction status.
+     * 
+     * Key Security Decisions:
+     * 1. Path-Based Ownership: The {clientId} wildcard in the path is the primary source of 
+     *    truth for project ownership.
+     * 2. Shared Access: Assigned freelancers are granted read access to projects and 
+     *    financial records via denormalized 'freelancerId' fields on the documents.
+     * 3. Relational Integrity: On creation, documents must include a 'clientId' that 
+     *    matches the URL path to prevent data misalignment.
+     * 4. Admin Access: A dedicated administrative role is supported via a root-level 
+     *    'roles_admin' collection for platform oversight.
+     * 
+     * Denormalization Strategy:
+     * To avoid expensive get() calls and allow for secure collectionGroup queries, 
+     * 'clientId', 'projectId', and 'freelancerId' are required fields on all child documents.
+     */
+
+    // --- GLOBAL HELPER FUNCTIONS ---
+
+    /** @description Checks if the request is from a signed-in user. */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /** @description Checks if the user's UID matches the provided ID. */
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    /** @description Checks if the user is an administrator. */
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/roles_admin/$(request.auth.uid));
+    }
+
+    /** @description Checks if the user is either the client or the assigned freelancer. */
+    function isInvolved(data) {
+      return isSignedIn() && (request.auth.uid == data.clientId || request.auth.uid == data.freelancerId || isAdmin());
+    }
+
+    /** @description Combines existence check with ownership for safe updates/deletes. */
+    function isExistingOwner(userId) {
+      return resource != null && isOwner(userId);
+    }
+
+    // --- COLLECTION RULES ---
+
+    /**
+     * @description Rules for Project documents. Owned by clients, viewable by assigned freelancers.
+     * @path /users/{clientId}/projects/{projectId}
+     * @allow (get) If user is the clientId or the freelancerId in the document.
+     * @deny (create) If request.auth.uid does not match the {clientId} in the URL.
+     * @principle Enforces path-based ownership and validates relational integrity.
+     */
+    match /users/{clientId}/projects/{projectId} {
+      allow get: if isOwner(clientId) || (resource != null && request.auth.uid == resource.data.freelancerId) || isAdmin();
+      allow list: if isOwner(clientId) || isAdmin();
+      allow create: if isOwner(clientId) && request.resource.data.clientId == clientId;
+      allow update: if (isExistingOwner(clientId) || isAdmin()) && request.resource.data.clientId == resource.data.clientId;
+      allow delete: if isExistingOwner(clientId) || isAdmin();
+
+      /**
+       * @description Rules for Escrow documents. Manages project funds.
+       * @path /users/{clientId}/projects/{projectId}/escrow/{escrowId}
+       * @allow (get) If user is the involved client, assigned freelancer, or admin.
+       * @deny (update) If the user attempts to change the linked projectId or clientId.
+       * @principle Prevents unauthorized financial state changes and ensures data consistency.
+       */
+      match /escrow/{escrowId} {
+        allow get: if isInvolved(resource.data);
+        allow list: if isOwner(clientId) || isAdmin();
+        allow create: if isOwner(clientId) && request.resource.data.clientId == clientId && request.resource.data.projectId == projectId;
+        allow update: if (isExistingOwner(clientId) || isAdmin()) && request.resource.data.clientId == resource.data.clientId && request.resource.data.projectId == resource.data.projectId;
+        allow delete: if isAdmin(); // Escrow records are usually permanent for audit; only admins can delete.
+
+        // Shared access check for freelancers via collectionGroup style access on individual docs
+        allow read: if isSignedIn() && (request.auth.uid == resource.data.freelancerId);
+      }
+
+      /**
+       * @description Rules for Payment documents (QPay Invoices).
+       * @path /users/{clientId}/projects/{projectId}/payments/{paymentId}
+       * @allow (create) Only by the client who owns the project.
+       * @deny (update) If the payment amount is modified after creation.
+       * @principle Protects payment integrity while allowing the client to initiate invoices.
+       */
+      match /payments/{paymentId} {
+        allow get: if isInvolved(resource.data);
+        allow list: if isOwner(clientId) || isAdmin();
+        allow create: if isOwner(clientId) && request.resource.data.clientId == clientId && request.resource.data.projectId == projectId;
+        allow update: if (isExistingOwner(clientId) || isAdmin()) && request.resource.data.amount == resource.data.amount && request.resource.data.clientId == resource.data.clientId;
+        allow delete: if isAdmin();
+
+        // Shared access check for freelancers
+        allow read: if isSignedIn() && (request.auth.uid == resource.data.freelancerId);
+      }
+    }
+
+    // --- COLLECTION GROUP RULES ---
+    
+    /** 
+     * Allows freelancers to find projects, escrows, and payments across different clients 
+     * where they have been assigned (via denormalized freelancerId).
+     */
+    match /{path=**}/projects/{projectId} {
+      allow read: if isSignedIn() && (request.auth.uid == resource.data.freelancerId || isAdmin());
+    }
+    match /{path=**}/escrow/{escrowId} {
+      allow read: if isSignedIn() && (request.auth.uid == resource.data.freelancerId || isAdmin());
+    }
+    match /{path=**}/payments/{paymentId} {
+      allow read: if isSignedIn() && (request.auth.uid == resource.data.freelancerId || isAdmin());
+    }
+
+    /**
+     * @description Placeholder for Admin Role definitions.
+     * @path /roles_admin/{userId}
+     */
+    match /roles_admin/{userId} {
+      allow read: if isSignedIn();
+      allow write: if false; // Admin roles should only be assigned via Cloud Functions or Admin SDK.
+    }
+  }
+}
