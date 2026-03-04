@@ -1,3 +1,4 @@
+
 "use client";
 
 import Link from "next/link";
@@ -9,15 +10,20 @@ import {
   LayoutDashboard, 
   LogOut,
   Menu,
-  X
+  X,
+  Sparkles,
+  TrendingUp
 } from "lucide-react";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { ProBadge } from "@/components/premium/ProBadge";
 
 export function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
   // Mock auth state
-  const isLoggedIn = false; 
+  const isLoggedIn = true; 
+  const isPremium = false;
+  const role = "freelancer";
 
   return (
     <nav className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
@@ -44,7 +50,27 @@ export function Navbar() {
           <div className="hidden md:flex items-center gap-4">
             {isLoggedIn ? (
               <>
-                <Link href="/dashboard">
+                {role === "freelancer" && (
+                  <>
+                    {!isPremium ? (
+                      <Link href="/pricing">
+                        <Button variant="ghost" size="sm" className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 gap-1.5 font-bold">
+                          <Sparkles className="w-3.5 h-3.5 fill-current" />
+                          Go PRO
+                        </Button>
+                      </Link>
+                    ) : (
+                      <ProBadge className="h-7" />
+                    )}
+                    <Link href="/dashboard/freelancer/growth">
+                      <Button variant="ghost" size="sm" className="gap-2">
+                        <TrendingUp className="w-4 h-4" />
+                        Growth
+                      </Button>
+                    </Link>
+                  </>
+                )}
+                <Link href={role === "client" ? "/dashboard/client" : "/dashboard/freelancer"}>
                   <Button variant="ghost" size="sm" className="gap-2">
                     <LayoutDashboard className="w-4 h-4" />
                     Dashboard
@@ -87,6 +113,14 @@ export function Navbar() {
           <Link href="/projects" className="text-sm font-medium p-2 hover:bg-muted rounded-md" onClick={() => setIsOpen(false)}>Browse Projects</Link>
           <Link href="/freelancers" className="text-sm font-medium p-2 hover:bg-muted rounded-md" onClick={() => setIsOpen(false)}>Find Freelancers</Link>
           <div className="border-t pt-4 flex flex-col gap-2">
+            {!isPremium && role === "freelancer" && (
+              <Link href="/pricing" onClick={() => setIsOpen(false)}>
+                <Button className="w-full justify-start gap-2 bg-emerald-600">
+                  <Sparkles className="w-4 h-4 fill-current" />
+                  Go PRO
+                </Button>
+              </Link>
+            )}
             <Link href="/auth/login" onClick={() => setIsOpen(false)}>
               <Button variant="ghost" className="w-full justify-start">Login</Button>
             </Link>
