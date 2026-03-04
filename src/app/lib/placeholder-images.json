@@ -1,0 +1,28 @@
+{
+  "placeholderImages": [
+    {
+      "id": "hero-image",
+      "description": "A group of modern Mongolian IT professionals working together in a tech hub.",
+      "imageUrl": "https://picsum.photos/seed/itzuun-hero/1200/600",
+      "imageHint": "modern workspace"
+    },
+    {
+      "id": "freelancer-1",
+      "description": "Portrait of a smiling software developer.",
+      "imageUrl": "https://picsum.photos/seed/dev1/400/400",
+      "imageHint": "professional portrait"
+    },
+    {
+      "id": "freelancer-2",
+      "description": "Portrait of a UX/UI designer at work.",
+      "imageUrl": "https://picsum.photos/seed/dev2/400/400",
+      "imageHint": "designer person"
+    },
+    {
+      "id": "project-thumbnail",
+      "description": "Abstract tech code background.",
+      "imageUrl": "https://picsum.photos/seed/code/600/400",
+      "imageHint": "code technology"
+    }
+  ]
+}
